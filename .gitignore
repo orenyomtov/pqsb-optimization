@@ -1,0 +1,10 @@
+# Build artifacts
+*.air
+*.metallib
+__pycache__/
+*.pyc
+segwit/segwit_solver
+segwit/segwit_cpu_solver
+bare_legacy/legacy_solver
+bare_legacy/legacy_cpu_solver
+.DS_Store
