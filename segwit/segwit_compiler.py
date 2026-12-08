@@ -1680,11 +1680,12 @@ def pack_solve_spec(
     # Fresh uniform 256-bit nonce in a zero-value OP_RETURN output, drawn here at signing time (as in the PQSB
     # paper): whoever chose the other outputs cannot predict any digest. A nonce already on tx is never trusted.
     nonce_out = (0, b"\x6a\x20" + secrets.token_bytes(32))
-    if getattr(tx, "nonce_added", False):
+    # Replace only the nonce this function put there last time; any other last output is the caller's and stays.
+    if tx.outputs and tx.outputs[-1] == getattr(tx, "signer_nonce", None):
         tx.outputs[-1] = nonce_out
     else:
         tx.outputs.append(nonce_out)
-        tx.nonce_added = True
+    tx.signer_nonce = nonce_out
     return pack_grind_spec(
         vault, tx, input_amount, coop_threads=coop_threads, start_b0=start_b0, max_seconds=max_seconds, chunk_tgs=chunk_tgs
     )

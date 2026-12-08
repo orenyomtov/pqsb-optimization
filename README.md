@@ -1,13 +1,13 @@
 # Faster signing for Practical Quantum Safe Bitcoin
 
-[Practical Quantum Safe Bitcoin](https://github.com/EspressoSystems/PQSB) (PQSB), by Espresso Systems, keeps a coin safe against quantum computers today, with no soft fork. The price is paid at spend time: the signer has to grind. This repository shortens that grind further than their updated paper.
+[Practical Quantum Safe Bitcoin](https://github.com/EspressoSystems/PQSB) (PQSB), by Espresso Systems, keeps a coin safe against quantum computers today, with no soft fork. The price is paid at spend time: the signer has to grind. This repository shortens that grind further than their updated paper, at the same security.
 
 <p align="center"><img src="assets/signing-lines.png" width="620" alt="PQSB signing time on an M1 Max laptop: original paper, updated paper and further optimization"></p>
 
 | Spend path | Security | Updated paper | This repository | Gain |
 |---|---|---|---|---|
 | Public mempool (segwit) | 80 bits | 1.1 s | 0.11 s | about 10x |
-| Direct to miner (legacy) | 124 bits | 20 s | 0.2 s | about 100x |
+| Direct to miner (legacy) | 124 bits | 20 s | 0.26 s | about 75x |
 
 Expected time on one M1 Max laptop: expected tries divided by the tries per second each solver reaches, the way their own chart is drawn.
 
@@ -94,7 +94,7 @@ A try passes only if its number lands in a narrow window next to a secret. With 
 
 Ideas 1 and 2 are in the script, so they hold on any machine. Both scripts use HASH160 as a two-step hash chain, the idea from their update.
 
-## Direct to miner: where the 100x comes from
+## Direct to miner: where the 75x comes from
 
 Their update left this path as it was.
 
@@ -102,18 +102,18 @@ Their update left this path as it was.
 |---|---|---|
 | Updated paper | | 20 s |
 | 4. A faster solver on their unchanged script | Work that many tries share is computed once | 1.2 s |
-| 5. A script that fails fast | Three light filters run before the two heavy checks, so most wrong tries cost almost nothing | 0.2 s |
+| 5. A script that fails fast | Three light filters run before the two heavy checks, so most wrong tries cost almost nothing | 0.26 s |
 
-Still 124 bits against a forger who sees the spend. See Security for one limit.
+Still 124 bits.
 
 ## Security
 
 - **What the bits mean.** The hash work a forger needs once ECDSA is broken, the same measure as the paper.
 - **Co-signature.** Both paths keep an ordinary ECDSA signature on top.
-- **One use per vault.** Fund each vault once and spend it once. To bump the fee, add a child transaction. A spend makes the script public, so do not send coins to that address again.
-- **Direct-to-miner path, one limit for now.** Its script is public from funding and its spends do not yet carry a random nonce output. If a forger can predict in full the transaction the owner will sign, the work drops to an estimated 86 to 92 bits. Until the nonce output is added on this path too, include one output the forger cannot predict, such as change to a fresh vault.
+- **One signature per vault.** Fund each vault once and sign for it once. If the spend has to be sent again, rebroadcast the same signed transaction: signing again opens different secrets and lowers the security. To bump the fee, add a child transaction. A spend makes the script public, so do not send coins to that address again.
+- **A random nonce in every spend.** On both paths the signer adds an output with 32 random bytes when it signs. A forger who chose the transaction to be signed is then no better off than one who only sees the spend.
+- **No head start on the public-mempool path.** The segwit script also ends in secret random bytes, so no forgery work on a fresh vault can start before its spend is public. Segwit vaults made before those bytes were added should be moved to new ones. The direct-to-miner script is public from funding, as in the paper, so that work can start early; the total is not lower.
 - **Research code.** It has not had an outside audit. Do not use it with real funds.
-- **No head start for a forger.** The segwit script ends in secret random bytes and every spend carries a random nonce output, so no forgery work on a fresh vault can start before its spend is public. Vaults made before this was added should be moved to new ones.
 
 ### The other levels in the chart
 

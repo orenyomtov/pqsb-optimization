@@ -17,6 +17,11 @@ IMPORTANT OPERATIONAL NOTE (One-Time Spend / CPFP Only):
   against classical attackers if a conflicting replacement (RBF) is ever signed, re-signing reveals
   extra PQSB openings to a future quantum attacker. Prefer CPFP on a change output for fee bumping.
 
+Signer's nonce: pack_legacy_spec appends a fresh uniform 256-bit nonce in a zero-value OP_RETURN output at
+signing time (as in the PQSB paper). The script and the scalar band are public, so without it whoever chose the
+other outputs could compute the signer's digests, and from them the nonce, subsets and scalars it will disclose,
+before the spend exists.
+
 Supported co-signed profiles:
   - k5-124b-cs (Headline Co-Signed Default, 4 rules = parity with L124):
       K=164, N=210, 9,937 B script, 198/201 ops, 32 B x_e, ~128 b classical + 124.093 b PQSB.
@@ -1497,7 +1502,7 @@ class LegacyK5Vault:
         return total
 
     def rt_vbytes(self) -> int:
-        return len(self.script) + self.max_scriptsig_bytes() + 241
+        return len(self.script) + self.max_scriptsig_bytes() + 284  # 241 + the 43 B nonce output
 
     def script_sig(self, tx: LegacyTx, picks: list[int], subs: list[list[int]]) -> bytes:
         assert len(set(picks)) == 5
@@ -1930,7 +1935,7 @@ class LegacyK4Vault:
         return total
 
     def rt_vbytes(self) -> int:
-        return len(self.script) + self.max_scriptsig_bytes() + 241
+        return len(self.script) + self.max_scriptsig_bytes() + 284  # 241 + the 43 B nonce output
 
     def script_sig(self, tx: LegacyTx, picks: list[int], subs: list[list[int]]) -> bytes:
         assert len(picks) == 4 and picks[0] > picks[1] > picks[2] > picks[3]
@@ -2011,13 +2016,23 @@ def pack_legacy_spec(
     b0: int = 0x42,
     allow_unsafe_reuse: bool = False,
 ) -> bytes:
-    """Pack binary PQLG spend spec for legacy_solver and legacy_cpu_solver."""
+    """The signer's entry point: adds the signer's nonce output to tx.outputs (build the transaction without one),
+    then packs the binary PQLG spend spec for legacy_solver and legacy_cpu_solver."""
     if vault.spent_by is not None and not allow_unsafe_reuse:
         raise RuntimeError(
             f"Refusing to re-spend single-use PQSB vault {vault.name!r} "
             f"(already spent by {vault.spent_by}). Each PQSB vault is single-use; "
             "use CPFP on a change output instead of RBF re-signing."
         )
+    # Fresh uniform 256-bit nonce in a zero-value OP_RETURN output, drawn here at signing time (as in the PQSB
+    # paper): whoever chose the other outputs cannot predict any digest. A nonce already on tx is never trusted.
+    nonce_out = (0, b"\x6a\x20" + secrets.token_bytes(32))
+    # Replace only the nonce this function put there last time; any other last output is the caller's and stays.
+    if tx.outputs and tx.outputs[-1] == getattr(tx, "signer_nonce", None):
+        tx.outputs[-1] = nonce_out
+    else:
+        tx.outputs.append(nonce_out)
+    tx.signer_nonce = nonce_out
     outs = tx.outs_bytes()
     codeW = strip_separators(vault.script)
     codeV = strip_separators(vault.script[vault.v0 :])
@@ -2092,6 +2107,10 @@ def verify_solved_legacy_tx(
     picks = rec["picks"]
     subs = rec["subs"]
 
+    nonce_amt, nonce_spk = tx_template.outputs[-1]
+    assert nonce_amt == 0 and len(nonce_spk) == 34 and nonce_spk[:2] == b"\x6a\x20", (
+        "the last output must be the signer's 256-bit nonce output (pack_legacy_spec adds it)"
+    )
     tx = LegacyTx(tx_template.txid_hex, tx_template.vout, seq, lt, tx_template.outputs)
     if vault.cosig and rec.get("cosig_hex"):
         assert vault.pub is not None

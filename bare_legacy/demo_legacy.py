@@ -98,6 +98,8 @@ def run_solve(
 
     rec = doc["spends"][0]
     ver = verify_solved_legacy_tx(vault, tx_tpl, rec)
+    # the signed transaction is the payment plus the signer's nonce output
+    assert len(tx_tpl.outputs) == 2 and tx_tpl.outputs[0] == (45_000, p2wpkh_out) and tx_tpl.outputs[1][1][:2] == b"\x6a\x20"
     return {"backend": backend, "rec": rec, "verify": ver}
 
 
